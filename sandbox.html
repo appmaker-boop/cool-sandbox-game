@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Wet Sand Sandbox</title>
+    <style>
+        body { margin: 0; background: #1a1a1a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        .controls { margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+        button { padding: 10px 20px; cursor: pointer; border: none; border-radius: 4px; background: #444; color: white; font-weight: bold; }
+        button.active { outline: 2px solid #fff; background: #666; }
+        #sand-btn { background: #d2b48c; color: black; }
+        #water-btn { background: #3278ff; }
+        #wetsand-btn { background: #96714b; color: white; display: none; } /* Hidden by default */
+        #wall-btn { background: #777; }
+        #erase-btn { background: #ff4444; }
+        canvas { border: 3px solid #333; background: #000; image-rendering: pixelated; }
+    </style>
+</head>
+<body>
+
+    <div class="controls" id="btn-container">
+        <button id="sand-btn" class="active" onclick="setElement(1, this)">SAND</button>
+        <button id="water-btn" onclick="setElement(2, this)">WATER</button>
+        <button id="wetsand-btn" onclick="setElement(4, this)">WET SAND</button>
+        <button id="wall-btn" onclick="setElement(3, this)">WALL</button>
+        <button id="erase-btn" onclick="setElement(0, this)">ERASE</button>
+    </div>
+
+    <canvas id="sandbox"></canvas>
+
+    <script>
+        const canvas = document.getElementById('sandbox');
+        const ctx = canvas.getContext('2d');
+        const cellSize = 5;
+        const width = 120;
+        const height = 100;
+        
+        canvas.width = width * cellSize;
+        canvas.height = height * cellSize;
+
+        let grid = Array.from({ length: width }, () => Array(height).fill(0));
+        let currentType = 1; 
+        let isPainting = false;
+        let wetSandDiscovered = false;
+
+        function setElement(type, btn) {
+            currentType = type;
+            document.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+
+        canvas.addEventListener('mousedown', () => isPainting = true);
+        window.addEventListener('mouseup', () => isPainting = false);
+        canvas.addEventListener('mousemove', (e) => {
+            if (isPainting) {
+                const rect = canvas.getBoundingClientRect();
+                const x = Math.floor((e.clientX - rect.left) / cellSize);
+                const y = Math.floor((e.clientY - rect.top) / cellSize);
+                for(let i = -1; i <= 1; i++) {
+                    for(let j = -1; j <= 1; j++) {
+                        let cx = x + i; let cy = y + j;
+                        if (cx >= 0 && cx < width && cy >= 0 && cy < height) {
+                            if (currentType === 0) grid[cx][cy] = 0;
+                            else if (grid[cx][cy] === 0) grid[cx][cy] = currentType;
+                        }
+                    }
+                }
+            }
+        });
+
+        function discoverWetSand() {
+            if (!wetSandDiscovered) {
+                wetSandDiscovered = true;
+                document.getElementById('wetsand-btn').style.display = 'block';
+            }
+        }
+
+        function update() {
+            for (let y = height - 1; y >= 0; y--) {
+                for (let x = 0; x < width; x++) {
+                    let cell = grid[x][y];
+
+                    // 1. SAND & WET SAND PHYSICS
+                    if (cell === 1 || cell === 4) { 
+                        let below = (y < height - 1) ? grid[x][y+1] : null;
+
+                        // ABSORPTION LOGIC: If dry sand touches water, it becomes wet sand and water vanishes
+                        if (cell === 1) {
+                            let neighbors = [[0,1],[1,0],[-1,0],[0,-1]];
+                            for(let n of neighbors) {
+                                let nx = x + n[0], ny = y + n[1];
+                                if(nx >= 0 && nx < width && ny >= 0 && ny < height && grid[nx][ny] === 2) {
+                                    grid[x][y] = 4; // Turn to wet sand
+                                    grid[nx][ny] = 0; // Remove water
+                                    discoverWetSand();
+                                }
+                            }
+                        }
+
+                        // MOVEMENT
+                        if (y < height - 1) {
+                            // Sinking through water
+                            if (grid[x][y+1] === 2) {
+                                let target = grid[x][y+1];
+                                grid[x][y+1] = cell;
+                                grid[x][y] = target;
+                            } 
+                            // Falling through air
+                            else if (grid[x][y+1] === 0) {
+                                grid[x][y+1] = cell; grid[x][y] = 0;
+                            } 
+                            // Slumping (Wet sand is stickier/sturdier than dry sand)
+                            else {
+                                let slumpChance = (cell === 4) ? 0.1 : 0.5; // Wet sand slumps less
+                                if (Math.random() < slumpChance) {
+                                    let dir = Math.random() > 0.5 ? 1 : -1;
+                                    if (x + dir >= 0 && x + dir < width && grid[x+dir][y+1] === 0) {
+                                        grid[x+dir][y+1] = cell; grid[x][y] = 0;
+                                    }
+                                }
+                            }
+                        }
+                    } 
+                    
+                    // 2. WATER PHYSICS
+                    else if (cell === 2) {
+                        if (y < height - 1 && grid[x][y+1] === 0) {
+                            grid[x][y+1] = 2; grid[x][y] = 0;
+                        } else {
+                            let dir = Math.random() > 0.5 ? 1 : -1;
+                            if (x + dir >= 0 && x + dir < width && grid[x + dir][y] === 0) {
+                                grid[x + dir][y] = 2; grid[x][y] = 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            for (let x = 0; x < width; x++) {
+                for (let y = 0; y < height; y++) {
+                    let val = grid[x][y];
+                    if (val === 0) continue;
+                    if (val === 1) ctx.fillStyle = '#d2b48c'; // Sand
+                    else if (val === 2) ctx.fillStyle = '#3278ff'; // Water
+                    else if (val === 3) ctx.fillStyle = '#777';    // Wall
+                    else if (val === 4) ctx.fillStyle = '#96714b'; // Wet Sand
+                    ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                }
+            }
+            update();
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
